@@ -6,8 +6,7 @@ A **Deep Rock Galactic** mod that replaces the mission music with custom tracks:
 extraction, Dreadnoughts and the Core Stone rift, the Machine Event, the loading and statistics screens and
 the cave ambient.
 
-- **Audio only.** The pak contains nothing but SoundWave assets with vanilla names; cues and blueprints are
-  untouched.
+- **Audio only.** The pak contains SoundWave and Sound Cue assets.
 - **Client-side.** Only players who have the mod hear the music.
 - **Every track starts at its drop**, and the long-fight loops wrap back to the drop.
 
@@ -16,10 +15,9 @@ different part of the game.
 
 ## How it works
 
-Mission music is played by Sound Cues in `Content/Audio/Music/**`: one cue per song, with a Wave Player and
-a single SoundWave inside. The mod replaces those SoundWaves with its own under the same paths and names; the
-cues stay vanilla and keep deciding what plays when. Categories, cues and durations in detail (Russian):
-[docs/mission-music.md](docs/mission-music.md).
+The game starts Sound Cues from `Content/Audio/Music/**`. The mod replaces waves and cues at the same paths.
+Swarm and cave cues can select from multiple SoundWaves, including the mod's extra tracks.
+See [docs/mission-music.md](docs/mission-music.md) for categories, cues and durations (Russian).
 
 | Category | Slots | Vanilla length | Loop | When it plays |
 |---|---|---|---|---|
@@ -58,6 +56,7 @@ data/
   mission_slots.csv    every mission-music wave: category, cue, vanilla duration and flags
   mission_cues.csv     every music cue: path, loops, SoundClass, submix, Priority, volume, waves
   mapping.csv          which track goes into which slot (example: mapping.example.csv)
+  rotation_tracks.csv  additional swarm and cave songs, by playlist row number
 docs/
   mission-music.md     how the mission music system works
   rotation.md          track rotation within a mission: master cues, build
@@ -99,7 +98,9 @@ Options:
 - `-Categories swarm,pressure,extraction,boss`: which categories to replace; the rest keep the vanilla
   music. Default: every mission category, including `ambient`.
 - `-Rotate swarm,ambient`: in these categories every cue plays all tracks of the category in random order.
+  The expanded playlist has 47 songs, with 14 choices for swarms and 18 for caves.
   Needs master cues made once by hand in the project: [docs/rotation.md](docs/rotation.md).
+- `-NoRotationExtras`: keep rotation with the original 10/14 choices for comparison with 1.1.0.
 - `-FitSlots`: render every slot at exactly its vanilla length (if the game cuts music there).
 - `-Volume 1.5`: volume multiplier on every wave, if the music is quieter than vanilla in game.
 - `-TargetLufs -11`: loudness target. Vanilla exports can be measured with

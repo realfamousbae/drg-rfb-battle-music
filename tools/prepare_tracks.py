@@ -23,29 +23,34 @@ one track per mission. For the listed categories every vanilla cue is replaced b
 (Random over all waves of the category, under a Looping node where the vanilla cue loops; docs/rotation.md),
 written to build/import/cues.csv for ue_cues.py and collect_cooked.py. Waves of these categories are
 rendered from the drop to the natural end of the song (no loop tail), since the next play of the cue picks
-another track. All cues of a category get one VolumeMultiplier and one Priority, the medians of the vanilla
+another track. The category also includes the playlist rows from data/rotation_tracks.csv unless
+--no-rotation-extras is set. All cues of a category get one VolumeMultiplier and one Priority, the medians of the vanilla
 ones, so a mission does not sound different depending on which cue the game picked.
 Requires ffmpeg and ffprobe on PATH.
 """
 import argparse
 import hashlib
 import json
+import math
 import random
 import re
 import shutil
 import statistics
 import subprocess
+import wave
 from collections import defaultdict
 from pathlib import Path
 
 from common import (BUILD, BUILD_CUES_CSV, CUE_DEFAULT_PRIORITY, CUE_DEFAULT_VOLUME, CUES_CSV, CUTS_CSV,
                     DEFAULT_CATEGORIES, EXTRA_SLOTS, IMPORT_DIR, MANIFEST_CSV, MAPPING_CSV, MASTERS_DIR, REPO,
-                    SINGLE_LOOP_MASTER, WAVE_PROPS, die, load_slots, master_name, read_csv, write_csv)
+                    ROTATION_TRACKS_CSV, SINGLE_LOOP_MASTER, WAVE_PROPS, die, file_sha256, load_slots,
+                    master_name, read_csv, write_csv)
+from fetch_tracks import load_playlist
 
 TRACKS_DIR = REPO / "tracks"
 NORMALIZED_DIR = BUILD / "normalized"
 AUDIO_EXTS = {".mp3", ".flac", ".wav", ".ogg", ".opus", ".m4a", ".aac", ".aif", ".aiff", ".wma"}
-MANIFEST_FIELDS = ["asset_path", "wav", "track", "category", "duration_sec", "output_lufs"] + WAVE_PROPS
+MANIFEST_FIELDS = ["asset_path", "wav", "wav_sha256", "track", "category", "duration_sec", "output_lufs"] + WAVE_PROPS
 BUILD_CUE_FIELDS = ["cue_path", "category", "loops", "master", "sound_class", "submix", "priority", "volume",
                     "waves"]
 EXTRA_WAVES = {s["asset_path"] for s in EXTRA_SLOTS}
@@ -68,7 +73,7 @@ ROTATION_FADE_OUT = 6.0
 
 
 def run_ffmpeg(args):
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *args],
+    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-xerror", "-err_detect", "explode", *args],
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         die(f"ffmpeg failed ({' '.join(args[:3])} ...):\n{proc.stderr[-2000:]}")
@@ -154,7 +159,7 @@ def track_index(tracks):
     return by_key
 
 
-def load_cuts(tracks):
+def load_cuts(tracks, ignored_numbers=()):
     """data/cuts.csv: track,start[,end[,note]] -> {track: (start, end)}.
     start = second where the hook/drop begins; end = where a pressure loop should wrap (bar-aligned, before
     the outro), empty = whole track."""
@@ -165,6 +170,8 @@ def load_cuts(tracks):
     for row in read_csv(CUTS_CSV):
         key, start, end = ((row.get(k) or "").strip() for k in ("track", "start", "end"))
         if not key or not start:
+            continue
+        if key.isdigit() and int(key) in ignored_numbers:
             continue
         track = by_key.get(key) or by_key.get(key.lstrip("0"))
         if track is None:
@@ -308,7 +315,7 @@ def rotation_cues(rotate, slots):
         if not cat_cues:
             die(f"--rotate {cat}: no cues of this category in {CUES_CSV.name}")
         played = {w for c in cat_cues for w in c["waves"].split()}
-        missing = [s["name"] for s in cat_slots if s["name"] not in played]
+        missing = [s["name"] for s in cat_slots if s["cue"] and s["name"] not in played]
         if missing:
             die(f"--rotate {cat}: no cue in {CUES_CSV.name} plays {', '.join(missing)} - rescan with scan_slots.py")
         volume = statistics.median(float(c["volume"] or CUE_DEFAULT_VOLUME) for c in cat_cues)
@@ -321,6 +328,38 @@ def rotation_cues(rotate, slots):
                          "priority": f"{priority:g}", "volume": f"{volume:g}",
                          "waves": waves})
     return rows
+
+
+def load_rotation_tracks():
+    """Validate playlist references, including entries for inactive categories."""
+    if not ROTATION_TRACKS_CSV.exists():
+        return []
+    playlist = {row["n"]: row for row in load_playlist()}
+    seen = set()
+    result = []
+    for row in read_csv(ROTATION_TRACKS_CSV):
+        category = row["category"].strip()
+        number = row["track"].strip()
+        song = playlist.get(int(number)) if number.isdigit() else None
+        if category not in ("swarm", "ambient") or song is None or not song["url"]:
+            die(f"{ROTATION_TRACKS_CSV.name}: invalid category or unpinned playlist track: {category}, {number}")
+        if song["n"] in seen:
+            die(f"{ROTATION_TRACKS_CSV.name}: repeated playlist track {number}")
+        seen.add(song["n"])
+        result.append((category, song["n"]))
+    return result
+
+
+def validate_rendered_wave(path, sample_rate, duration):
+    with wave.open(str(path), "rb") as audio:
+        actual = audio.getnframes() / audio.getframerate()
+        if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (2, 2, sample_rate):
+            die(f"unexpected WAV format: {path}")
+    if actual <= 0 or abs(actual - duration) > 0.02:
+        die(f"unexpected WAV duration: {path} ({actual:.3f}s, expected {duration:.3f}s)")
+    subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-err_detect", "explode", "-i", str(path),
+                    "-f", "null", "-"], check=True)
+    return round(actual, 2)
 
 
 def single_loop_cues(slots, rotate):
@@ -354,6 +393,8 @@ def build(args):
         die("ffmpeg/ffprobe not found on PATH")
     categories = [c.strip() for c in args.categories.split(",") if c.strip()]
     rotate = [c.strip() for c in args.rotate.split(",") if c.strip()]
+    if len(set(categories)) != len(categories) or len(set(rotate)) != len(rotate):
+        die("--categories and --rotate cannot contain repeated categories")
     if set(rotate) - set(categories):
         die(f"--rotate {', '.join(sorted(set(rotate) - set(categories)))} not in --categories {args.categories}")
     slots = load_slots(categories)
@@ -365,21 +406,42 @@ def build(args):
         die(f"no audio files in {TRACKS_DIR.relative_to(REPO)}/ ({', '.join(sorted(AUDIO_EXTS))})")
     if args.order == "shuffle":
         random.Random(args.seed).shuffle(tracks)
-    mapping = load_mapping(slots, tracks)
-    cuts = load_cuts(tracks)
+    rotation_tracks = load_rotation_tracks()
+    active = [(cat, n) for cat, n in rotation_tracks if cat in rotate and not args.no_rotation_extras]
+    reserved = {n for _, n in rotation_tracks}
+    by_number = defaultdict(list)
+    for track in tracks:
+        prefix = track.name.split(" ", 1)[0]
+        if prefix.isdigit():
+            by_number[int(prefix)].append(track)
+    extra_sources = {track for n in reserved for track in by_number[n]}
+    legacy_tracks = [t for t in tracks if t not in extra_sources]
+    mapping = load_mapping(slots, legacy_tracks)
 
     # explicit mapping first; free slots take the unmapped tracks round-robin, category by category
     assignment = dict(mapping)
-    spare = [t for t in tracks if t not in mapping.values()] or tracks
+    spare = [t for t in legacy_tracks if t not in mapping.values()] or legacy_tracks
     i = 0
     for cat in categories:
         for s in slots:
             if s["category"] == cat and s["asset_path"] not in assignment:
+                if not spare:
+                    die("no tracks available for the vanilla slots")
                 assignment[s["asset_path"]] = spare[i % len(spare)]
                 i += 1
-    if i and spare is not tracks:
+    if i and spare is not legacy_tracks:
         print(f"{i} slots had no mapping.csv entry and were filled round-robin from {len(spare)} unmapped tracks")
-    unused = [t.name for t in tracks if t not in assignment.values()]
+    for category, number in active:
+        matches = by_number[number]
+        if len(matches) != 1:
+            die(f"{ROTATION_TRACKS_CSV.name}: need exactly one source for playlist track {number}, got {len(matches)}")
+        name = f"RFB_{category}_{number:02d}"
+        path = f"/Game/_RFB/Rotation/{category}/{name}"
+        slots.append({"asset_path": path, "name": name, "category": category, "cue": "", "duration_sec": "",
+                      "looping": "false", "streaming": "true"})
+        assignment[path] = matches[0]
+    cuts = load_cuts(tracks, reserved - {n for _, n in active})
+    unused = [t.name for t in legacy_tracks if t not in assignment.values()]
     if unused:
         print(f"not used in any slot: {', '.join(unused)}")
     kept = [s["name"] for s in slots if assignment[s["asset_path"]] == VANILLA]
@@ -392,6 +454,13 @@ def build(args):
 
     print(f"normalizing to {args.target_lufs} LUFS / {args.true_peak} dBTP, {args.sample_rate} Hz")
     infos = {t: normalized_track(t, args) for t in sorted(set(assignment.values()) - {VANILLA})}
+    for track, (_, info) in infos.items():
+        cut, end = cuts.get(track, (0.0, None))
+        if not math.isfinite(cut) or cut < 0 or cut >= info["duration_sec"] - 5:
+            die(f"cuts.csv: invalid start {cut:g}s for {track.name} ({info['duration_sec']:.2f}s)")
+        if end is not None and (not math.isfinite(end) or end <= cut + 10):
+            die(f"cuts.csv: invalid end {end:g}s for {track.name}, start {cut:g}s")
+    cue_rows = (rotation_cues(rotate, slots) if rotate else []) + single_loop_cues(slots, rotate)
 
     if IMPORT_DIR.exists():
         shutil.rmtree(IMPORT_DIR)
@@ -402,10 +471,6 @@ def build(args):
         wav = IMPORT_DIR / (s["asset_path"][len("/Game/"):] + ".wav")
         slot_dur = float(s["duration_sec"] or 0) or info["duration_sec"]
         cut, end = cuts.get(track, (0.0, None))
-        if cut >= info["duration_sec"] - 5:
-            die(f"cuts.csv: start {cut:g}s is past the end of {track.name} ({info['duration_sec']:.0f}s)")
-        if end is not None and end <= cut + 10:
-            die(f"cuts.csv: end {end:g}s must be well after start {cut:g}s for {track.name}")
         if s["category"] in rotate:
             duration, note = render_rotation(norm, wav, cut, s["category"], args.sample_rate)
         elif s.get("cue_loops") == "true" or (not s.get("cue_loops") and s["category"] == "pressure"):
@@ -421,10 +486,11 @@ def build(args):
         notes[s["asset_path"]] = note
         rows.append({**{k: s.get(k, "") for k in WAVE_PROPS},
                      "asset_path": s["asset_path"], "wav": wav.relative_to(REPO).as_posix(),
-                     "track": track.name, "category": s["category"], "duration_sec": round(duration, 2),
+                     "track": track.name, "category": s["category"],
+                     "duration_sec": validate_rendered_wave(wav, args.sample_rate, duration),
+                     "wav_sha256": file_sha256(wav),
                      "output_lufs": info["output_lufs"]})
     write_csv(MANIFEST_CSV, MANIFEST_FIELDS, rows)
-    cue_rows = (rotation_cues(rotate, slots) if rotate else []) + single_loop_cues(slots, rotate)
     if cue_rows:
         write_csv(BUILD_CUES_CSV, BUILD_CUE_FIELDS, cue_rows)
 
@@ -486,6 +552,8 @@ def main():
                         "(default: none, one track per cue as in the vanilla game)")
     b.add_argument("--fit-slots", action="store_true",
                    help="render every slot at exactly its vanilla duration (use if the game cuts mission music there)")
+    b.add_argument("--no-rotation-extras", action="store_true",
+                   help="keep rotation enabled with only the vanilla wave slots")
     args = ap.parse_args()
     if args.cmd == "measure":
         measure(args.files)

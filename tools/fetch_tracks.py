@@ -99,21 +99,24 @@ def run(cmd):
 def download_and_convert(track, url, wav):
     SRC_DIR.mkdir(parents=True, exist_ok=True)
     stem = wav.stem
-    # 1. source: best audio as is (usually .webm/opus)
-    run(["yt-dlp", "--remote-components", "ejs:github", "-f", "ba", "--no-playlist",
-         "-o", str(SRC_DIR / f"{stem}.%(ext)s"), url])
-    src = next((p for p in SRC_DIR.glob(f"{glob_escape(stem)}.*") if p.suffix != ".part"), None)
-    if not src:
+    # Keep the pinned recording if the default audio format fails to download.
+    for audio_format in ("ba", "ba[ext=m4a]"):
+        result = subprocess.run(
+            ["yt-dlp", "--remote-components", "ejs:github", "-f", audio_format, "--no-playlist",
+             "--encoding", "utf-8", "--no-simulate", "--print", "after_move:filepath",
+             "-o", str(SRC_DIR / f"{stem}.%(ext)s"), url],
+            stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        paths = result.stdout.splitlines()
+        if result.returncode == 0 and paths and Path(paths[-1]).is_file():
+            src = Path(paths[-1])
+            break
+    else:
         raise StepFailed("yt-dlp produced no file")
     # 2. WAV 24-bit / 48 kHz, optionally trimmed to the song (playlist.tsv "trim" = "START-END")
     start, _, end = track["trim"].partition("-")
     cut = (["-ss", start] if start else []) + (["-to", end] if end else [])
     run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), *cut, "-vn",
          "-c:a", "pcm_s24le", "-ar", "48000", str(wav)])
-
-
-def glob_escape(text):
-    return re.sub(r"([\[\]*?])", r"[\1]", text)
 
 
 def main():

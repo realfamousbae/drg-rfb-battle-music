@@ -1,6 +1,9 @@
 """Shared helpers for the RFB Battle Music tooling (plain Python 3.8+, no dependencies)."""
 import csv
+import hashlib
+import os
 import sys
+import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -11,10 +14,42 @@ SLOTS_CSV = DATA / "mission_slots.csv"
 CUES_CSV = DATA / "mission_cues.csv"
 MAPPING_CSV = DATA / "mapping.csv"
 CUTS_CSV = DATA / "cuts.csv"
+ROTATION_TRACKS_CSV = DATA / "rotation_tracks.csv"
 IMPORT_DIR = BUILD / "import"
 MANIFEST_CSV = IMPORT_DIR / "manifest.csv"
 BUILD_CUES_CSV = IMPORT_DIR / "cues.csv"
 CUES_DONE = IMPORT_DIR / "cues.done"  # written by ue_cues.py once the cues in the project are replaced
+WAVES_DONE = IMPORT_DIR / "waves.done"
+COOK_STARTED = IMPORT_DIR / "cook.started"
+COOK_DONE = IMPORT_DIR / "cook.done"
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def stage_inputs(*paths):
+    """Bind successful stages to the project and checksums of their input files."""
+    return "\n".join([os.environ.get("RFB_PROJECT", "")] + [file_sha256(path) for path in paths]) + "\n"
+
+
+def record_stage(path, signature):
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(signature + uuid.uuid4().hex + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def check_stage(path, signature):
+    return path.is_file() and path.read_text(encoding="utf-8").rsplit("\n", 2)[0] + "\n" == signature
+
+
+def clear_stage(path):
+    if path.exists():  # Unreal 4.27 embeds Python 3.7.
+        path.unlink()
 
 # Rotation (prepare_tracks.py --rotate): every cue of a category is replaced by a copy of a master cue that
 # plays all waves of that category in random order. The masters are made by hand once in the UE project

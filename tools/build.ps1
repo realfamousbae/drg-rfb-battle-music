@@ -26,6 +26,7 @@ param(
     [switch]$FitSlots,
     [string]$Categories = "",
     [string]$Rotate = "",
+    [switch]$NoRotationExtras,
     [double]$Volume = 0,
     [int]$Seed = 1,
     [switch]$SkipPrepare,
@@ -55,6 +56,10 @@ function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LA
 if ($Repo -match " ") { throw "Move the repo to a path without spaces (UE command-line parsing breaks): $Repo" }
 foreach ($tool in @($Editor, $RunUAT)) { if (-not (Test-Path $tool)) { throw "Not found: $tool (check -UERoot)" } }
 
+$env:RFB_REPO = $Repo
+$env:RFB_PROJECT = $Project
+$env:RFB_VOLUME = if ($Volume -gt 0) { $Volume.ToString([System.Globalization.CultureInfo]::InvariantCulture) } else { "" }
+$Cooked = Join-Path (Split-Path $Project) "Saved\Cooked\WindowsNoEditor"
 Push-Location $Repo
 try {
     if (-not $SkipPrepare) {
@@ -65,13 +70,12 @@ try {
         if ($FitSlots) { $prep += "--fit-slots" }
         if ($Categories) { $prep += @("--categories", $Categories) }
         if ($Rotate) { $prep += @("--rotate", $Rotate) }
+        if ($NoRotationExtras) { $prep += "--no-rotation-extras" }
         & $Python @prep; Check "prepare_tracks.py"
     }
 
     if (-not $SkipImport) {
         Step "Import into UE"
-        $env:RFB_REPO = $Repo
-        $env:RFB_VOLUME = $(if ($Volume -gt 0) { "$Volume" } else { "" })
         & $Editor $Project -run=pythonscript "-script=$Repo\tools\ue_import.py" -unattended -nop4 -nosplash
         Check "ue_import.py"
     }
@@ -79,29 +83,39 @@ try {
     $CuesCsv = Join-Path $Repo "build\import\cues.csv"
     if (-not $SkipCues -and (Test-Path $CuesCsv)) {
         Step "Rotation cues"
-        $env:RFB_REPO = $Repo
         & $Editor $Project -run=pythonscript "-script=$Repo\tools\ue_cues.py" -unattended -nop4 -nosplash
         Check "ue_cues.py"
     }
 
     if (-not $SkipCook) {
         Step "Cook (WindowsNoEditor)"
+        & $Python tools\collect_cooked.py --cooked $Cooked --begin-cook
+        Check "cook inputs"
         # RunUAT.bat calls AutomationTool.exe from its own folder without .\ - breaks when this is set.
         Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
         & $RunUAT BuildCookRun "-project=$Project" -noP4 -platform=Win64 -clientconfig=Shipping `
             -cook -cookall -skipstage -nocompileeditor -unattended -utf8output
         Check "cook"
+        & $Python tools\collect_cooked.py --cooked $Cooked --record-cook
+        Check "cook outputs"
     }
 
     Step "Collect cooked music assets"
-    $Cooked = Join-Path (Split-Path $Project) "Saved\Cooked\WindowsNoEditor"
-    & $Python tools\collect_cooked.py --cooked $Cooked --layout repak --out $PakDir --clean
+    & $Python tools\collect_cooked.py --cooked $Cooked --layout repak --out $PakDir --clean --require-cook
     Check "collect_cooked.py"
 
     Step "Pack"
     New-Item -ItemType Directory -Force $Dist | Out-Null
     $Pak = Join-Path $Dist "${ModName}_P.pak"
     & $Repak pack --version V11 $PakDir $Pak; Check "repak"
+    $Actual = @(& $Repak list $Pak)
+    Check "repak list"
+    $Expected = Get-ChildItem -LiteralPath $PakDir -Recurse -File | ForEach-Object {
+        $_.FullName.Substring($PakDir.Length + 1).Replace('\', '/')
+    }
+    if (Compare-Object -ReferenceObject $Expected -DifferenceObject $Actual -CaseSensitive) {
+        throw "Pack contents differ from the validated cooked asset list: $Pak"
+    }
     $Zip = Join-Path $Dist "$ModName.zip"
     Compress-Archive -Path $Pak -DestinationPath $Zip -Force
 

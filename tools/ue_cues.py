@@ -22,6 +22,7 @@ RFB_DRY_RUN=1 only checks the masters and prints what would change.
 """
 import csv
 import os
+import sys
 
 import unreal
 
@@ -31,8 +32,8 @@ try:
     REPO = os.environ.get("RFB_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 except NameError:
     REPO = os.environ.get("RFB_REPO", "")
-CUES = os.path.join(REPO, "build", "import", "cues.csv")
-DONE = os.path.join(REPO, "build", "import", "cues.done")  # collect_cooked.py refuses to pack cues without it
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from common import BUILD_CUES_CSV as CUES, COOK_DONE, CUES_DONE, MANIFEST_CSV, clear_stage, record_stage, stage_inputs
 DRY_RUN = os.environ.get("RFB_DRY_RUN", "").strip() not in ("", "0")
 ASSETS = unreal.EditorAssetLibrary
 
@@ -48,10 +49,13 @@ def warn(msg):
 def set_prop(obj, name, value):
     try:
         obj.set_editor_property(name, value)
-        return True
     except Exception as e:  # property names differ slightly between engine versions
-        warn("{}: could not set {}: {}".format(obj.get_name(), name, e))
-        return False
+        raise RuntimeError("{}: could not set {}: {}".format(obj.get_name(), name, e)) from e
+
+
+def save_asset(asset):
+    if not ASSETS.save_loaded_asset(asset, False):
+        raise RuntimeError("could not save " + asset.get_path_name())
 
 
 # Sound nodes are not exposed to Python as their own types: their properties are only reachable by the
@@ -103,7 +107,7 @@ def wave_of(player):
 
 
 def set_wave(player, wave):
-    return set_prop(player, WAVE_PROP, wave)
+    set_prop(player, WAVE_PROP, wave)
 
 
 def shift_waves(cue, waves, shift):
@@ -112,6 +116,8 @@ def shift_waves(cue, waves, shift):
     pick the same indexes; the game picks the cue itself, so a different order per copy decorrelates them."""
     players = sorted(nodes_of(cue).get("SoundNodeWavePlayer", []), key=lambda p: p.get_name())
     by_path = {w: ASSETS.load_asset(w) for w in waves}
+    if len(players) != len(waves) or not all(isinstance(w, unreal.SoundWave) for w in by_path.values()):
+        raise RuntimeError("invalid Wave Players or SoundWaves for " + cue.get_path_name())
     order = sorted(waves)
     for i, player in enumerate(players):
         set_wave(player, by_path[order[(i + shift) % len(order)]])
@@ -179,18 +185,18 @@ def check_master(path, loops, waves):
             set_prop(looper, "bLoopIndefinitely", True)
         for player in players:
             set_prop(player, "bLooping", single and loops)
-        ASSETS.save_loaded_asset(master, False)
+        save_asset(master)
     return [], master
 
 
 def apply_cue_props(cue, row):
     sound_class = load(row["sound_class"])
     if row["sound_class"] and sound_class is None:
-        warn("SoundClass {} not in the project - copy Audio/SoundControl from the template".format(row["sound_class"]))
+        raise RuntimeError("SoundClass {} not in the project - copy Audio/SoundControl from the template".format(row["sound_class"]))
     set_prop(cue, "sound_class_object", sound_class)
     submix = load(row["submix"])
     if row["submix"] and submix is None:
-        warn("submix {} not in the project - copy Audio/SoundControl from the template".format(row["submix"]))
+        raise RuntimeError("submix {} not in the project - copy Audio/SoundControl from the template".format(row["submix"]))
     set_prop(cue, "sound_submix_object", submix)
     set_prop(cue, "priority", float(row["priority"]))
     set_prop(cue, "volume_multiplier", float(row["volume"]))
@@ -202,9 +208,13 @@ def apply_cue_props(cue, row):
 
 
 def main():
+    if not DRY_RUN:
+        clear_stage(CUES_DONE)
+        clear_stage(COOK_DONE)
     if not os.path.isfile(CUES):
         raise RuntimeError("{} not found - run `python tools/prepare_tracks.py build --rotate ...` first "
                            "(or set RFB_REPO to the repo path)".format(CUES))
+    signature = stage_inputs(MANIFEST_CSV, CUES)
     with open(CUES, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     log("{} cues from {}{}".format(len(rows), CUES, " (dry run)" if DRY_RUN else ""))
@@ -220,7 +230,7 @@ def main():
     if problems:
         raise RuntimeError("master cues are not ready (see docs/rotation.md):\n  " + "\n  ".join(problems))
 
-    done, shifts = [], {}
+    shifts = {}
     with unreal.ScopedSlowTask(len(rows), "Replacing mission-music cues") as slow:
         slow.make_dialog(True)
         for row in rows:
@@ -240,11 +250,10 @@ def main():
                 raise RuntimeError("could not duplicate {} to {}".format(master.get_path_name(), path))
             order = shift_waves(cue, row["waves"].split(), shift)
             apply_cue_props(cue, row)
-            ASSETS.save_loaded_asset(cue, False)
-            done.append("{}\t{}".format(path, " ".join(order)))
+            save_asset(cue)
+            log("{} plays {}".format(path, ", ".join(order)))
     if not DRY_RUN:
-        with open(DONE, "w", encoding="utf-8") as f:  # cue path, then the wave of each Wave Player by node name
-            f.write("\n".join(done) + "\n")
+        record_stage(CUES_DONE, signature)
     log("done: {} cues {}".format(len(rows), "checked" if DRY_RUN else "replaced and saved"))
 
 
