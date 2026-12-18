@@ -66,6 +66,23 @@ def apply_vanilla_props(wave, row):
         set_prop(wave, "streaming", as_bool(row["streaming"]))
 
 
+def imported_wave(task, asset_path):
+    # UE 4.27 can report a reimport in ImportedObjectPaths but leave Result empty.
+    # Never load the target by name alone: an older wave may already exist there.
+    objects = task.get_editor_property("result")
+    if not objects:
+        paths = list(task.get_editor_property("imported_object_paths"))
+        if len(paths) != 1 or paths[0].split(".", 1)[0] != asset_path:
+            raise RuntimeError("expected one imported wave at {}, got {}".format(asset_path, paths))
+        objects = [unreal.EditorAssetLibrary.load_asset(paths[0])]
+    if len(objects) != 1 or not isinstance(objects[0], unreal.SoundWave):
+        raise RuntimeError("import did not produce one SoundWave: " + asset_path)
+    wave = objects[0]
+    if wave.get_path_name().split(".", 1)[0] != asset_path:
+        raise RuntimeError("import produced unexpected SoundWave path: " + wave.get_path_name())
+    return wave
+
+
 def main():
     for marker in (WAVES_DONE, CUES_DONE, COOK_DONE):
         clear_stage(marker)
@@ -97,12 +114,7 @@ def main():
         slow.make_dialog(True)
         for row, task in zip(rows, tasks):
             slow.enter_progress_frame(1, row["asset_path"])
-            objects = task.get_editor_property("result")
-            if len(objects) != 1 or not isinstance(objects[0], unreal.SoundWave):
-                raise RuntimeError("import did not produce one SoundWave: " + row["asset_path"])
-            wave = objects[0]
-            if wave.get_path_name().split(".", 1)[0] != row["asset_path"]:
-                raise RuntimeError("import produced unexpected SoundWave path: " + wave.get_path_name())
+            wave = imported_wave(task, row["asset_path"])
             if abs(wave.get_editor_property("duration") - float(row["duration_sec"])) > 0.02:
                 raise RuntimeError("import duration does not match manifest: " + row["asset_path"])
             apply_vanilla_props(wave, row)

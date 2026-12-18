@@ -148,7 +148,7 @@ def main():
         return
 
     existing = {}
-    header = ["track", "start", "end", "note"]
+    header = ["track", "start", "end", "note", "intro_end"]
     comments = []
     if CUTS_CSV.exists():
         with open(CUTS_CSV, newline="", encoding="utf-8") as f:

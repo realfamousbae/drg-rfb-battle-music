@@ -1,58 +1,58 @@
-track,start,end,note
-# start = second where the fragment begins (hook/drop). Every slot plays the track from here; looping slots
-# also use the seconds right before it to lead back into the drop at the loop point.
+track,start,end,note,intro_end
+# start = first second of the main fragment. Loop tails normally lead back to it using the preceding music.
+# intro_end = optional end of a separate instrumental lead-in for loops. The first vocal enters after 2.5 s.
 # end   = where the fragment stops (looping slots: where the loop wraps, snapped to a bar line); empty = whole track.
 # Sources: 'old jukebox cut' = the start used for the same YouTube file in drg-rfb-jukebox-music; Фотки fragments
 # follow docs/tracklist.md; 'auto' = tools/find_cuts.py from the loudness curve. All to be checked by ear.
-01,65,,ЧСВ (old jukebox cut); one-shot cue
-02,42,,RAVE MODE (old jukebox cut); one-shot cue
-03,24,151.41,BIOHAZARD (bass +16 dB; auto, check); loop end auto (before outro); 126.2 bpm, end 153 -> 151.41
-04,11,119.04,KILL ME MAYBE (bass +12 dB; auto, check); loop end auto (before outro); 120.0 bpm, end 120 -> 119.04
-05,9,,Прицел (bass +17 dB; auto, check)
-06,0,160.36,ТРЯСИ (old jukebox cut); loop end auto (before outro); 112.2 bpm, end 162 -> 160.36
-07,43,127,Фотки: swarm, drop 1 -> end of drop 2, wraps to the drop; 120.0 bpm, on a bar line
-08,23,,гетто район (bass +14 dB; auto, check)
-09,2,,Послевкусие виски: swarm copy of 32 (auto drop, check); rotation plays to the end
-10,6,147.99,РПТ (bass +18 dB; auto, check); loop end auto; 89.6 bpm
-11,9,152.39,Сейчас или никогда: drop -> before outro; 92.1 bpm, end 153 -> 152.39
-12,0,125.91,СТИКЕР (old jukebox cut): whole song before outro; 171.6 bpm, end 126.72 -> 125.91
-13,65,138.31,Always (old jukebox cut): drop -> before outro; 124.4 bpm, end 139 -> 138.31
-14,41,122.84,Танцуй, комсомолка (old jukebox cut): drop -> before outro; 170.1 bpm, end 123 -> 122.84
-15,43,85,Фотки: chorus 43-63 + verse 64-84, wraps to the drop; 120.0 bpm, on a bar line
-16,15,75,KUVALDA: drop -> before the breakdown at 75; 132.0 bpm, on a bar line
-17,11,136.04,milf money: drop -> before outro; 170.8 bpm, on a bar line
-18,34,272.09,Паркур (old jukebox cut); loop end auto (before outro); 82.7 bpm, end 274 -> 272.09
-19,12,162.04,Евробит (old jukebox cut); loop end auto (before outro); 155.2 bpm, on a bar line
-20,7,121.28,ЛАДА ТУРБО СПЕЙС (bass +7 dB; auto, check); loop end auto (before outro); 140.7 bpm, end 122 -> 121.28
-21,26,165.13,ДОМОЙ (bass +19 dB; auto, check); loop end auto (before outro); 100.0 bpm, end 166 -> 165.13
-22,37,120.14,Лида навсегда (old jukebox cut); loud to the very end, loop before the trailing silence; 89.5 bpm, end 121.5 -> 120.14
-23,64,126,Фотки: extraction, verse 2 + breakdown + final chorus, wraps to verse 2; 120.0 bpm, end 127 -> 126
-24,64,179.02,Девочка снюс (old jukebox cut); loop end auto (before outro); 121.0 bpm, on a bar line
-25,0,156.56,Mortal Kombat: full energy from the start; loop end auto (before outro); 121.1 bpm, end 157 -> 156.56
-26,85,127,Фотки: dreadnought, breakdown into drop 2, wraps to the breakdown; 120.0 bpm, on a bar line
-27,0,297.45,Иголка: ambient, whole song from the start; loop end auto (before outro); 121.0 bpm, end 299 -> 297.45
-28,0,258.86,Схожу от тебя с ума: ambient, whole song from the start; loop end auto (before outro); 126.1 bpm, end 259 -> 258.86
-29,0,,Хочется забыться: ambient, whole song from the start (rotation plays to the end)
-30,0,164.59,Одинокими: ambient, whole song from the start; loop end auto (before outro); 91.9 bpm, end 166 -> 164.59
-31,0,242.39,Звездопад: ambient, whole song from the start; loop end auto (before outro); 119.8 bpm, end 243 -> 242.39
-32,0,203.41,Послевкусие виски: ambient, whole song from the start; loop end auto (before outro); 82.6 bpm, end 205 -> 203.41
-33,0,117.83,Печальная: ambient, whole song from the start; loop end auto (before outro); 87.6 bpm, end 120 -> 117.83
-34,0,164.72,Засыпаю: ambient, whole song from the start; loop end auto (before outro); 80.1 bpm, end 167 -> 164.72
-35,0,,Слёзки: ambient, whole song from the start (rotation plays to the end)
-36,0,,Одинокий волк: ambient, whole song from the start (rotation plays to the end)
-37,0,81.83,Рок звезда должна умереть: ambient, whole song from the start; loop end auto (before outro); 105.6 bpm, end 82 -> 81.83
-38,0,,Плачем на рейвах: ambient, whole song from the start (rotation plays to the end)
-39,0,105.18,так похуй: ambient, whole song from the start; loop end auto (before outro); 159.7 bpm, end 106 -> 105.18
-40,0,119.58,Дождь: ambient, whole song from the start; loud to the very end, loop before the trailing silence; 134.5 bpm, end 119.5 -> 119.58
-41,15,107.56,бэйслайн бизнес (bass +5 dB; auto, check); loop end auto; 127.0 bpm
-42,39.5,,А МОЖЕТ ДА: 2.5 s before the old jukebox cut (42) so the phrase is whole; one-shot cue
-43,43,95,Фотки: Deep Dive screen, chorus + half a verse (52 s); 120.0 bpm, on a bar line
-44,41,158.68,На рейвах: loading screen, from the drop (auto, check); loop end auto; 85.7 bpm
-45,12.5,,мы не станем другими (first sustained bass onset)
-46,13.8,,FLUV (first sustained bass onset)
-47,0.6,,оставь себе (first bass onset)
-48,31.6,,лучшее позади (first sustained bass onset)
-49,10,,БСЛ (first beat after intro)
-50,12.3,,Пить / Тупить (first sustained bass onset)
-51,11.1,,Честен с собой (first beat after intro)
-52,0,,Друзья (starts with the beat)
+01,65,,ЧСВ (old jukebox cut); one-shot cue,
+02,42,,RAVE MODE (old jukebox cut); one-shot cue,
+03,7.24,,Кошка (first bass hit),
+04,11,119.04,"KILL ME MAYBE (bass +12 dB; auto, check); loop end auto (before outro); 120.0 bpm, end 120 -> 119.04",
+05,9,,"Прицел (bass +17 dB; auto, check)",
+06,0,160.36,"ТРЯСИ (old jukebox cut); loop end auto (before outro); 112.2 bpm, end 162 -> 160.36",
+07,43,127,"Фотки: swarm, drop 1 -> end of drop 2, wraps to the drop; 120.0 bpm, on a bar line",
+08,23,,"гетто район (bass +14 dB; auto, check)",
+09,2,,"Послевкусие виски: swarm copy of 32 (auto drop, check); rotation plays to the end",
+10,6,147.99,"РПТ (bass +18 dB; auto, check); loop end auto; 89.6 bpm",
+11,9,152.39,"Сейчас или никогда: drop -> before outro; 92.1 bpm, end 153 -> 152.39",
+12,0,125.91,"СТИКЕР (old jukebox cut): whole song before outro; 171.6 bpm, end 126.72 -> 125.91",
+13,14.52,121.734,BDSM (140 bpm / 64 bars including the 2.5s lead-in),
+14,41,122.84,"Танцуй, комсомолка (old jukebox cut): drop -> before outro; 170.1 bpm, end 123 -> 122.84",
+15,43,85,"Фотки: chorus 43-63 + verse 64-84, wraps to the drop; 120.0 bpm, on a bar line",
+16,11.96,153.46,Сумасшедшая (160 bpm / 96 bars including the 2.5s lead-in),
+17,11,136.04,"milf money: drop -> before outro; 170.8 bpm, on a bar line",
+18,34,272.09,"Паркур (old jukebox cut); loop end auto (before outro); 82.7 bpm, end 274 -> 272.09",
+19,12,162.04,"Евробит (old jukebox cut); loop end auto (before outro); 155.2 bpm, on a bar line",
+20,6.71,98.858,собачий кайф (142 bpm / 56 bars including the 2.5s lead-in),
+21,42.64,136.14,Влюблино (180 bpm / 72 bars including the 2.5s lead-in),
+22,37,120.14,"Лида навсегда (old jukebox cut); loud to the very end, loop before the trailing silence; 89.5 bpm, end 121.5 -> 120.14",
+23,64,126,"Фотки: extraction, verse 2 + breakdown + final chorus, wraps to verse 2; 120.0 bpm, end 127 -> 126",
+24,64,179.02,"Девочка снюс (old jukebox cut); loop end auto (before outro); 121.0 bpm, on a bar line",
+25,8.6,144.478,GODLESS (111 bpm / 64 bars including the 2.5s lead-in),
+26,85,127,"Фотки: dreadnought, breakdown into drop 2, wraps to the breakdown; 120.0 bpm, on a bar line",
+27,0,,бладлайн (ambient / full intro),
+28,0,258.86,"Схожу от тебя с ума: ambient, whole song from the start; loop end auto (before outro); 126.1 bpm, end 259 -> 258.86",
+29,0,,"Хочется забыться: ambient, whole song from the start (rotation plays to the end)",
+30,0,164.59,"Одинокими: ambient, whole song from the start; loop end auto (before outro); 91.9 bpm, end 166 -> 164.59",
+31,0,242.39,"Звездопад: ambient, whole song from the start; loop end auto (before outro); 119.8 bpm, end 243 -> 242.39",
+32,0,203.41,"Послевкусие виски: ambient, whole song from the start; loop end auto (before outro); 82.6 bpm, end 205 -> 203.41",
+33,0,117.83,"Печальная: ambient, whole song from the start; loop end auto (before outro); 87.6 bpm, end 120 -> 117.83",
+34,0,,Днями-ночами (ambient / full intro),
+35,0,,"Слёзки: ambient, whole song from the start (rotation plays to the end)",
+36,0,,"Одинокий волк: ambient, whole song from the start (rotation plays to the end)",
+37,0,81.83,"Рок звезда должна умереть: ambient, whole song from the start; loop end auto (before outro); 105.6 bpm, end 82 -> 81.83",
+38,0,,"Плачем на рейвах: ambient, whole song from the start (rotation plays to the end)",
+39,0,,Нихао (ambient / full intro),
+40,0,119.58,"Дождь: ambient, whole song from the start; loud to the very end, loop before the trailing silence; 134.5 bpm, end 119.5 -> 119.58",
+41,15,107.56,"бэйслайн бизнес (bass +5 dB; auto, check); loop end auto; 127.0 bpm",
+42,39.5,,А МОЖЕТ ДА: 2.5 s before the old jukebox cut (42) so the phrase is whole; one-shot cue,
+43,43,95,"Фотки: Deep Dive screen, chorus + half a verse (52 s); 120.0 bpm, on a bar line",
+44,31.88,61.38,Новая рок звезда (Открой глаза / 120 bpm / 16 bars),7.88
+45,12.5,,мы не станем другими (first sustained bass onset),
+46,3.3,,GDE PAPA LONGMIX (first beat after intro),
+47,0.6,,оставь себе (first bass onset),
+48,9.56,,жизненная (first bass hit),
+49,10,,БСЛ (first beat after intro),
+50,8.08,,Радиоактивные люди (first drop / plays through the end in swarm rotation),
+51,19.15,,<3 (first sustained bass onset),
+52,13.75,,Закрываю глаза (first sustained bass onset),

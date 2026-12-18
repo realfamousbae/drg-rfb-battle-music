@@ -64,6 +64,7 @@ FADE_IN = 6.0   # one-shot slots; looping slots fade in through the cue (RFB_sin
 FADE_OUT = 6.0
 LOOP_XFADE = 1.5
 LOOP_PREROLL = 4.0   # seconds before the drop that lead back into it at the loop point
+INTRO_SPLICE = 0.04  # smooth the join from a separate instrumental intro into the first vocal
 MAX_TAIL_GAP = 10.0  # up to this many seconds short of the slot: end naturally + silence instead of looping
 # Fades of rotation waves: the game starts these cues without a fade of its own, and every track of a rotation
 # both starts and ends inside the cue. Swarm keeps a little more punch on its drop.
@@ -160,7 +161,7 @@ def track_index(tracks):
 
 
 def load_cuts(tracks, ignored_numbers=()):
-    """data/cuts.csv: track,start[,end[,note]] -> {track: (start, end)}.
+    """data/cuts.csv -> {track: (start, end, intro_end)}.
     start = second where the hook/drop begins; end = where a pressure loop should wrap (bar-aligned, before
     the outro), empty = whole track."""
     if not CUTS_CSV.exists():
@@ -176,7 +177,8 @@ def load_cuts(tracks, ignored_numbers=()):
         track = by_key.get(key) or by_key.get(key.lstrip("0"))
         if track is None:
             die(f"cuts.csv: track '{key}' not found in tracks/")
-        cuts[track] = (float(start), float(end) if end else None)
+        intro = (row.get("intro_end") or "").strip()
+        cuts[track] = (float(start), float(end) if end else None, float(intro) if intro else None)
     return cuts
 
 
@@ -257,7 +259,7 @@ def render_once(src, dst, total, cut, end, slot_dur, fit, sample_rate):
     return slot_dur, note
 
 
-def render_loop(src, dst, total, cut, end, slot_dur, fit, sample_rate):
+def render_loop(src, dst, total, cut, end, slot_dur, fit, sample_rate, intro_end=None):
     """A wave the game loops (pressure slots): no fades, and the end leads back into the drop.
 
     Body = the track from its drop to `end` (cuts.csv; default: the whole track minus trailing silence).
@@ -265,14 +267,23 @@ def render_loop(src, dst, total, cut, end, slot_dur, fit, sample_rate):
     the wave it lands on the drop as if the music never stopped. With fit=True the result is no longer
     than the vanilla slot."""
     body_end = end if end is not None else total
-    preroll = min(LOOP_PREROLL, cut)
+    preroll = LOOP_PREROLL if intro_end is not None else min(LOOP_PREROLL, cut)
     body_len = body_end - cut
     if fit:  # the crossfade with the preroll shortens the result by LOOP_XFADE
         body_len = min(body_len, slot_dur - preroll + LOOP_XFADE if preroll >= 1.0 else slot_dur)
     body = f"atrim=start={cut}:duration={body_len:.3f},asetpts=PTS-STARTPTS"
     if end is None:
         body += ",areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.2,areverse"
-    if preroll >= 1.0:
+    if intro_end is not None:
+        # Put the clean instrumental lead-in FIRST so the cue's fade doesn't swallow the lyric.
+        # Its preceding 1.5 s blend into the tail, leaving contiguous samples across the loop.
+        lead = preroll - LOOP_XFADE
+        graph = (f"[0:a]asplit=3[a][b][c];[a]{body}[body];"
+                 f"[b]atrim=start={intro_end - lead:.6f}:duration={lead + INTRO_SPLICE},asetpts=PTS-STARTPTS[head];"
+                 f"[c]atrim=start={intro_end - preroll:.6f}:duration={LOOP_XFADE},asetpts=PTS-STARTPTS[wrap];"
+                 f"[head][body]acrossfade=d={INTRO_SPLICE}[main];[main][wrap]acrossfade=d={LOOP_XFADE}[out]")
+        note = f"{lead:g}s instrumental intro, {cut:g}s loop"
+    elif preroll >= 1.0:
         graph = (f"[0:a]asplit=2[a][b];[a]{body}[body];"
                  f"[b]atrim=start={cut - preroll}:duration={preroll},asetpts=PTS-STARTPTS[pre];"
                  f"[body][pre]acrossfade=d={min(LOOP_XFADE, preroll / 2):.3f}[out]")
@@ -455,11 +466,13 @@ def build(args):
     print(f"normalizing to {args.target_lufs} LUFS / {args.true_peak} dBTP, {args.sample_rate} Hz")
     infos = {t: normalized_track(t, args) for t in sorted(set(assignment.values()) - {VANILLA})}
     for track, (_, info) in infos.items():
-        cut, end = cuts.get(track, (0.0, None))
+        cut, end, intro_end = cuts.get(track, (0.0, None, None))
         if not math.isfinite(cut) or cut < 0 or cut >= info["duration_sec"] - 5:
             die(f"cuts.csv: invalid start {cut:g}s for {track.name} ({info['duration_sec']:.2f}s)")
         if end is not None and (not math.isfinite(end) or end <= cut + 10):
             die(f"cuts.csv: invalid end {end:g}s for {track.name}, start {cut:g}s")
+        if intro_end is not None and not LOOP_PREROLL <= intro_end <= info["duration_sec"] - INTRO_SPLICE:
+            die(f"cuts.csv: invalid intro_end {intro_end:g}s for {track.name}")
     cue_rows = (rotation_cues(rotate, slots) if rotate else []) + single_loop_cues(slots, rotate)
 
     if IMPORT_DIR.exists():
@@ -470,14 +483,14 @@ def build(args):
         norm, info = infos[track]
         wav = IMPORT_DIR / (s["asset_path"][len("/Game/"):] + ".wav")
         slot_dur = float(s["duration_sec"] or 0) or info["duration_sec"]
-        cut, end = cuts.get(track, (0.0, None))
+        cut, end, intro_end = cuts.get(track, (0.0, None, None))
         if s["category"] in rotate:
             duration, note = render_rotation(norm, wav, cut, s["category"], args.sample_rate)
         elif s.get("cue_loops") == "true" or (not s.get("cue_loops") and s["category"] == "pressure"):
             if end is None:
                 no_loop_end.append(track.name)
             duration, note = render_loop(norm, wav, info["duration_sec"], cut, end, slot_dur, args.fit_slots,
-                                         args.sample_rate)
+                                         args.sample_rate, intro_end)
         else:
             duration, note = render_once(norm, wav, info["duration_sec"], cut, end, slot_dur, args.fit_slots,
                                          args.sample_rate)

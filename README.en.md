@@ -2,13 +2,15 @@
 
 [Русский](README.md) · **English**
 
-A **Deep Rock Galactic** mod that replaces the mission music with custom tracks: swarms, long fights,
-extraction, Dreadnoughts and the Core Stone rift, the Machine Event, the loading and statistics screens and
-the cave ambient.
+This **Deep Rock Galactic** mod replaces the mission soundtrack. Version **1.2.0** includes 47 distinct
+songs, with 14 in the swarm rotation and 18 in the cave rotation. The mission loading screen plays
+Lida’s «Новая рок звезда».
+
+[Track list by event](docs/tracklist.md) · [Changes in 1.2.0](CHANGELOG.md) (both in Russian)
 
 - **Audio only.** The pak contains SoundWave and Sound Cue assets.
 - **Client-side.** Only players who have the mod hear the music.
-- **Every track starts at its drop**, and the long-fight loops wrap back to the drop.
+- **Smooth transitions.** Cave music resumes after a swarm. Long fights have their own loops.
 
 A follow-up to [RFB Jukebox](https://github.com/realfamousbae/drg-rfb-jukebox-music): same pipeline,
 different part of the game.
@@ -28,16 +30,16 @@ See [docs/mission-music.md](docs/mission-music.md) for categories, cues and dura
 | `machine` | 1 | 1:27 | yes | Machine Event |
 | `endscreen` | 1 | 2:19 | no | mission statistics screen |
 | `deepdive` | 1 | 0:52 | yes | between Deep Dive stages |
-| `ambient` | 14 | 4:32 – 9:05 | all | cave background; `St_Deep_Master_1` is also the loading screen |
+| `ambient` | 14 | 4:32 – 9:05 | all | cave music |
+| `loading` | 1 | shared with `ambient` in vanilla | yes | mission loading screen, separate 32-second loop |
 
-Things worth knowing:
+### Slots and rotation
 
 - Mission waves carry no SoundClass or attenuation: those live on the cue. The `*_Master_*` waves are
   streamed, the seven `pressure` loops are not (their audio sits in `.uexp`). The import reproduces these
   flags.
-- Almost every mission cue **loops its wave** until the game stops the cue: ambient, boss, extraction,
-  Machine Event, Deep Dive and half of the swarm cues. Only the statistics screen and five swarm cues play
-  once. So looping slots get a seamless loop from the drop to the `end` point in `cuts.csv`.
+- Swarm and cave tracks play from their selected start to the end of the song or until the game stops
+  the cue. The statistics screen plays its excerpt once. The other categories use loops.
 - The game may cut mission music at the vanilla duration, as it does for the jukebox. If so, build with `-FitSlots`.
 - `data/mission_slots.csv` was scanned from the live 1.40 game pak (2026-10-25). Compared to the U38P10
   template, only the Core Stone rift slot was added.
@@ -82,18 +84,19 @@ CHANGELOG.md           version history
 Requires Windows, **UE 4.27.2**, [Audio-Modding-Template](https://github.com/DRG-Modding/Audio-Modding-Template)
 (with `PythonScriptPlugin` and `EditorScriptingUtilities` enabled in `FSD.uproject` and `Audio/SoundControl`
 in Directories to never cook), [repak](https://github.com/trumank/repak), Python 3.8+ (standard library only),
-ffmpeg and yt-dlp. The repo path must not contain spaces.
+ffmpeg and yt-dlp. The repo path must not contain spaces. For the release build, set up the
+[master cues](docs/rotation.md) in the editor with 14 Wave Players per swarm master and 18 for caves.
 
 ```
 python tools/fetch_tracks.py
-powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Project <template>\FSD.uproject -Repak <repak.exe>
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Project <template>\FSD.uproject -Repak <repak.exe> -Rotate swarm,ambient
 ```
 
 Output: `dist\RFB_BattleMusic_P.pak` and `dist\RFB_BattleMusic.zip` for mod.io. Close the Unreal Editor
 before building. The script finds UE 4.27 through the Epic Games Launcher, or pass `-UERoot`. Resume from a
 later step with `-SkipPrepare`, `-SkipImport`, `-SkipCues`, `-SkipCook`.
 
-Options:
+### Build options
 
 - `-Categories swarm,pressure,extraction,boss`: which categories to replace; the rest keep the vanilla
   music. Default: every mission category, including `ambient`.
@@ -109,8 +112,8 @@ Options:
 For local testing, install the `.pak` with [mint](https://github.com/trumank/mint). Remove that test copy
 before playing with the mod.io version, or the music ends up in two paks.
 
-New version: an entry in `CHANGELOG.md`, the zip uploaded to the same mod on mod.io (Files → Upload file) and
-a GitHub release `vX.Y.Z` with `RFB_BattleMusic-X.Y.Z.zip` and its SHA-256.
+For each release, update `CHANGELOG.md`, attach `RFB_BattleMusic-X.Y.Z.zip` to the GitHub release
+`vX.Y.Z` and include the archive’s SHA-256. Upload the same ZIP to the [existing mod on mod.io](modio/description.md).
 
 ### Tracks
 
@@ -119,10 +122,11 @@ a GitHub release `vX.Y.Z` with `RFB_BattleMusic-X.Y.Z.zip` and its SHA-256.
   song.
 - `fetch_tracks.py` does not download a row with the same link and trim twice: one song can sit in several
   slots with different fragments, so the file is copied.
-- `cuts.csv`: `start` is where the track begins (hook or drop), `end` is where the fragment stops (empty =
-  to the end). For looping slots `end` is the loop point on a bar line, and the seconds before the drop are
-  joined onto the tail so a repeat lands back on the drop without a seam. `python tools/find_cuts.py`
-  suggests values from the bass curve and tempo (`--profile N` prints a track's curve); fine-tune by ear.
+- In `cuts.csv`, `start` and `end` mark the main excerpt in seconds. Leave `end` empty to play through
+  the end of the song. Rotation ignores `end`. Loops normally blend the seconds before `start` into
+  the tail. For track 44, `intro_end` marks the end of a separate instrumental intro. It plays for
+  2.5 seconds before the first lyric. Run `python tools/find_cuts.py` for suggested timings based
+  on the bass curve and tempo. Use `--profile N` to print the curve for a track.
 - `mapping.csv`: a track per slot, by wave name or playlist row number. Slots without a row are filled
   round-robin with the remaining tracks.
 
